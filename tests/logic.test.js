@@ -79,7 +79,7 @@ test('20-15: gelijkspel', () => {
   for (let i = 0; i < 14; i++) L.cuApply(s, 3);
   assert.equal(s.winner, -1);
 });
-test('1-20: per beurt, alleen haalbare getallen', () => {
+test('1-20: per beurt, alleen haalbare getallen, klaar met pijl', () => {
   const s = L.atcNew({}, P1, 0);
   assert.deepEqual(L.atcOptions(1), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
   assert.deepEqual(L.atcOptions(15), [15, 16, 17, 18, 19, 20]);
@@ -87,17 +87,31 @@ test('1-20: per beurt, alleen haalbare getallen', () => {
   assert.throws(() => L.atcApply(s, 18));
   assert.throws(() => L.atcApply(s, 7));
   L.atcApply(s, 8); assert.equal(s.players[0].stuck[8], 1);
-  assert.equal(L.atcApply(s, 'klaar'), 'match');
-  assert.equal(L.atcStats(s, 0).turns, 3);
+  assert.throws(() => L.atcApply(s, 'klaar', 4));
+  assert.equal(L.atcApply(s, 'klaar', 2), 'match');
+  const st = L.atcStats(s, 0); assert.equal(st.turns, 3); assert.equal(st.darts, 8);
 });
-test('1-20: twee spelers, door tot iedereen klaar, minste beurten wint', () => {
+test('1-20: 9e beurt met 2e pijl = 26 pijlen', () => {
+  const s = L.atcNew({}, P1, 0);
+  for (let i = 0; i < 8; i++) L.atcApply(s, s.players[0].target);
+  L.atcApply(s, 'klaar', 2);
+  assert.equal(L.atcStats(s, 0).darts, 26);
+});
+test('1-20: potje stopt bij eerste die klaar is', () => {
   const s = L.atcNew({}, P2, 1);
-  assert.equal(s.p, 1);
-  L.atcApply(s, 'klaar');                 // B klaar in 1 beurt
-  assert.equal(s.p, 0);
-  L.atcApply(s, 10); assert.equal(s.p, 0); // A blijft aan de beurt
-  assert.equal(L.atcApply(s, 'klaar'), 'match');
+  L.atcApply(s, 10); assert.equal(s.p, 0);
+  L.atcApply(s, 5);  assert.equal(s.p, 1);
+  assert.equal(L.atcApply(s, 'klaar', 1), 'match');
   assert.equal(s.winner, 1);
+  assert.equal(L.atcApply(s, 6), 'over');
+});
+test('records: 1-20 in pijlen, v2-potjes als beurten x 3', () => {
+  const h = [{ id: 'a1', mode: 'atc', cfg: {}, players: [{ id: 'a', turns: 10 }] }];
+  const g = { id: 'a2', mode: 'atc', cfg: {}, players: [{ id: 'a', turns: 10, darts: 28, finished: true }] };
+  assert.equal(L.records(h, 'a').atcDarts, 30);
+  assert.deepEqual(L.newRecords(h.concat([g]), g, 'a'), ['Minste pijlen: 28']);
+  const lost = { id: 'a3', mode: 'atc', cfg: {}, players: [{ id: 'a', turns: 2, darts: 6, finished: false }] };
+  assert.equal(L.records(h.concat([g, lost]), 'a').atcDarts, 28);
 });
 test('records en nieuw record', () => {
   const mk = (bestLeg, avg) => ({ id: Math.random() + '', mode: 'x01', cfg: { start: 501 }, players: [{ id: 'a', bestLeg, avg, bestCo: 0, t180: 0 }] });

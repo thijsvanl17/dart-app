@@ -147,41 +147,33 @@
     const n = players.length;
     return {
       mode: 'atc', v: 2, cfg: {}, ids: players.map(p => p.id), names: players.map(p => p.name),
-      players: players.map(() => ({ target: 1, turns: 0, finished: false, stuck: {} })),
+      players: players.map(() => ({ target: 1, turns: 0, darts: 0, finished: false, stuck: {} })),
       p: (starter || 0) % n, winner: null, startedAt: Date.now()
     };
   }
   const atcOptions = t => { const o = []; for (let v = t; v <= Math.min(20, t + 9); v++) o.push(v); return o; };
-  function atcNextPlayer(s) {
-    const n = s.names.length;
-    for (let i = 1; i <= n; i++) {
-      const q = (s.p + i) % n;
-      if (!s.players[q].finished) { s.p = q; return true; }
-    }
-    return false;
-  }
-  // to: nieuw doelgetal (zelfde getal = niets geraakt) of 'klaar'
-  function atcApply(s, to) {
+  // to: nieuw doelgetal (zelfde getal = niets geraakt) of 'klaar'. dart: met welke pijl (1-3) klaar.
+  // Zodra iemand klaar is, eindigt het potje en wint die speler.
+  function atcApply(s, to, dart) {
     if (s.winner !== null) return 'over';
     const pl = s.players[s.p];
-    let ev = 'turn';
-    if (to === 'klaar') { pl.finished = true; ev = 'finished'; }
-    else {
-      if (!atcOptions(pl.target).includes(to)) throw new Error('Kies een getal van ' + pl.target + ' t/m ' + Math.min(20, pl.target + 9));
-      if (to === pl.target) pl.stuck[to] = (pl.stuck[to] || 0) + 1;
-      pl.target = to;
-    }
-    pl.turns++;
-    if (!atcNextPlayer(s)) {
-      const ts = s.players.map(x => x.turns), min = Math.min.apply(null, ts);
-      s.winner = ts.filter(d => d === min).length > 1 ? -1 : ts.indexOf(min);
+    if (to === 'klaar') {
+      const d = Number.isInteger(dart) ? dart : 3;
+      if (d < 1 || d > 3) throw new Error('Kies pijl 1, 2 of 3');
+      pl.turns++; pl.finished = true; pl.darts = (pl.turns - 1) * 3 + d;
+      s.winner = s.p;
       return 'match';
     }
-    return ev;
+    if (!atcOptions(pl.target).includes(to)) throw new Error('Kies een getal van ' + pl.target + ' t/m ' + Math.min(20, pl.target + 9));
+    if (to === pl.target) pl.stuck[to] = (pl.stuck[to] || 0) + 1;
+    pl.target = to;
+    pl.turns++; pl.darts = pl.turns * 3;
+    s.p = (s.p + 1) % s.names.length;
+    return 'turn';
   }
   function atcStats(s, p) {
     const pl = s.players[p];
-    return { turns: pl.turns, finished: pl.finished, target: pl.target, stuck: Object.assign({}, pl.stuck) };
+    return { turns: pl.turns, darts: pl.darts || pl.turns * 3, finished: pl.finished, target: pl.target, stuck: Object.assign({}, pl.stuck) };
   }
 
   // ---------- results for history ----------
@@ -190,7 +182,7 @@
       const base = { id: s.ids[i], name };
       if (s.mode === 'x01') { const st = x01Stats(s, i); return Object.assign(base, { avg: st.avg, f9: st.f9, hi: st.hi, t100: st.t100, t140: st.t140, t180: st.t180, bestCo: st.bestCo, bestLeg: st.bestLeg, legDarts: st.legDarts, darts: st.darts, legsWon: st.legsWon, sets: s.players[i].sets }); }
       if (s.mode === 'count') { const st = cuStats(s, i); return Object.assign(base, { total: st.total, perTurn: st.perTurn, per: st.per }); }
-      const st = atcStats(s, i); return Object.assign(base, { turns: st.turns, stuck: st.stuck });
+      const st = atcStats(s, i); return Object.assign(base, { turns: st.turns, darts: st.darts, finished: st.finished, target: st.target, stuck: st.stuck });
     });
     return { id: s.startedAt.toString(36) + Math.random().toString(36).slice(2, 7), date: Date.now(), mode: s.mode, cfg: Object.assign({}, s.cfg), winner: s.winner, players };
   }
@@ -198,11 +190,11 @@
   // ---------- records from history ----------
   // Returns records for one profile id. history: array of summaries.
   function records(history, pid) {
-    const r = { x01: {}, x01BestCo: 0, x01T180: 0, count: 0, atcTurns: 0, games: 0 };
+    const r = { x01: {}, x01BestCo: 0, x01T180: 0, count: 0, atcTurns: 0, atcDarts: 0, games: 0, byMode: { x01: 0, count: 0, atc: 0 } };
     for (const g of history) {
       const p = g.players.find(x => x.id === pid);
       if (!p) continue;
-      r.games++;
+      r.games++; r.byMode[g.mode] = (r.byMode[g.mode] || 0) + 1;
       if (g.mode === 'x01') {
         const k = g.cfg.start, cur = r.x01[k] || (r.x01[k] = { bestLeg: 0, bestAvg: 0 });
         if (p.bestLeg && (!cur.bestLeg || p.bestLeg < cur.bestLeg)) cur.bestLeg = p.bestLeg;
@@ -212,7 +204,9 @@
       } else if (g.mode === 'count') {
         r.count = Math.max(r.count, p.total);
       } else if (g.mode === 'atc') {
-        if (!r.atcTurns || p.turns < r.atcTurns) r.atcTurns = p.turns;
+        if (p.finished === false) continue; // niet uitgespeeld (verloren in v2.1+)
+        const d = p.darts || p.turns * 3; // v2-potjes zonder pijlen: beurten x 3
+        if (!r.atcDarts || d < r.atcDarts) { r.atcDarts = d; r.atcTurns = p.turns; }
       }
     }
     return r;
@@ -229,8 +223,10 @@
     } else if (g.mode === 'count') {
       if (p.total > before.count) out.push('Hoogste score: ' + p.total);
     } else if (g.mode === 'atc') {
-      if (before.atcTurns && p.turns < before.atcTurns) out.push('Minste beurten: ' + p.turns);
-      else if (!before.atcTurns) out.push('Eerste keer rond: ' + p.turns + ' beurten');
+      if (p.finished === false) return out;
+      const d = p.darts || p.turns * 3;
+      if (before.atcDarts && d < before.atcDarts) out.push('Minste pijlen: ' + d);
+      else if (!before.atcDarts) out.push('Eerste keer rond: ' + d + ' pijlen');
     }
     return out;
   }

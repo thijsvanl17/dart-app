@@ -4,58 +4,31 @@
 Zie change add-dart-score-pwa (gearchiveerd 2026-12-07).
 
 ## Requirements
-
 ### Requirement: 1 t/m 20 in volgorde
-De app SHALL per speler bijhouden welk getal hij moet raken, beginnend bij 1 en eindigend bij 20 (geen bull). Per dart voert de gebruiker in: mis, enkel, dubbel of triple op het huidige doel.
+De app SHALL per speler bijhouden welk getal hij moet raken, beginnend bij 1 en eindigend bij 20 (geen bull). Na elke beurt van 3 darts tikt de gebruiker in één keer aan op welk getal hij nu staat. De app MUST alleen haalbare getallen tonen (huidig doel tot en met huidig doel + 9), plus "Niets geraakt" en "Klaar".
 
-#### Scenario: Enkel raak
-- **WHEN** het doel 5 is en de speler enkel invoert
-- **THEN** wordt het doel 6
-
-### Requirement: Overslaan met dubbel en triple
-Een dubbel SHALL het doel 2 getallen verder zetten (1 overslaan) en een triple 3 getallen verder (2 overslaan). Komt het doel daarmee voorbij 20, dan MUST de speler klaar zijn: de 20 mag dan worden overgeslagen.
-
-#### Scenario: Dubbel 1
-- **WHEN** het doel 1 is en de speler dubbel invoert
-- **THEN** wordt het doel 3
-
-#### Scenario: Triple 4
-- **WHEN** het doel 4 is en de speler triple invoert
-- **THEN** wordt het doel 7
-
-#### Scenario: Triple op 19
-- **WHEN** het doel 19 is en de speler triple invoert
-- **THEN** is de speler klaar zonder de 20 te raken
-
-#### Scenario: Dubbel op 19
-- **WHEN** het doel 19 is en de speler dubbel invoert
-- **THEN** is de speler klaar
-
-#### Scenario: Triple op 18
-- **WHEN** het doel 18 is en de speler triple invoert
-- **THEN** is de speler klaar
-
-### Requirement: Beurten tellen
-De app SHALL het aantal beurten (van 3 darts) en darts tellen tot de speler klaar is (de 20 raakt of eroverheen springt). Minder is beter. Daarna MUST de invoer voor die speler stoppen.
+#### Scenario: Beurt invoeren
+- **WHEN** de speler op 5 staat en deze beurt 5, dubbel 6 en mis gooit
+- **THEN** tikt hij 8 en is de volgende speler aan de beurt
 
 #### Scenario: Klaar
-- **WHEN** de speler de 20 raakt met de 2e dart van zijn 9e beurt
-- **THEN** is het resultaat 9 beurten (26 darts)
+- **WHEN** de speler de 20 raakt of eroverheen springt
+- **THEN** tikt hij "Klaar" en stopt de invoer voor die speler
+
+### Requirement: Beurten tellen
+De app SHALL beurten en pijlen tellen. Zodra een speler "Klaar" tikt, MUST het potje direct eindigen en wint die speler. Bij "Klaar" MUST de app vragen met welke pijl van de beurt (1, 2 of 3) de speler klaar was. Pijlen totaal = (beurten − 1) × 3 + die pijl.
+
+#### Scenario: Solo klaar
+- **WHEN** de speler in zijn 9e beurt met de 2e pijl klaar is
+- **THEN** is het resultaat 9 beurten en 26 pijlen
 
 #### Scenario: Twee spelers
-- **WHEN** speler 1 klaar is en speler 2 nog niet
-- **THEN** gooit speler 2 door tot hij klaar is, en wint wie de minste darts nodig had (gelijk = gelijkspel)
+- **WHEN** speler 1 in zijn 7e beurt "Klaar" tikt en speler 2 nog op 15 staat
+- **THEN** eindigt het potje direct en wint speler 1
 
 ### Requirement: Statistieken 1–20
-De app SHALL per potje beurten, darts en raak-percentage (darts die het doel raakten / alle darts) opslaan, en per getal waarop gegooid is het aantal darts. Overgeslagen getallen MUST niet meetellen in het gemiddelde per getal.
+De app SHALL per potje beurten, pijlen en per getal hoe vaak een beurt daar eindigde zonder vooruitgang opslaan. Het record MUST minste pijlen zijn; oude potjes zonder pijlen tellen als beurten × 3.
 
-#### Scenario: Moeilijkste getal
-- **WHEN** de gebruiker de statistieken opent
-- **THEN** ziet hij per getal het gemiddelde aantal darts over alle potjes
-
-### Requirement: Snelknop 3× mis
-De app SHALL een knop "3× mis" hebben die in één tik de resterende darts van de beurt als mis invoert.
-
-#### Scenario: Hele beurt mis
-- **WHEN** een speler aan het begin van zijn beurt op "3× mis" tikt
-- **THEN** telt de beurt als 3 darts met 0 resultaat en is de volgende aan de beurt
+#### Scenario: Record
+- **WHEN** een speler klaar is in 26 pijlen en zijn record was 30
+- **THEN** meldt de app "Nieuw record: 26 pijlen"

@@ -4,7 +4,6 @@
 Zie change add-dart-score-pwa (gearchiveerd 2026-12-07).
 
 ## Requirements
-
 ### Requirement: x01 aftellen
 De app SHALL x01-spellen ondersteunen met startscore 121, 201, 301 of 501. De gebruiker voert per beurt het totaal van 3 darts in (0–180), dat van de resterende punten wordt afgetrokken. Invoer per dart valt buiten v1.
 
@@ -70,3 +69,14 @@ Met 1 speler SHALL de gebruiker een aantal legs spelen op 121, 201, 301 of 501. 
 #### Scenario: Gemiddelde inzien
 - **WHEN** de speler het stats-scherm opent
 - **THEN** ziet hij per startscore zijn gemiddelde per potje in een grafiek
+
+### Requirement: Toetsenblok en snelkeuze
+Het x01-scherm SHALL een cijfertoetsenblok onderin het scherm (duimzone) hebben, en daarboven een aparte groep ronde snelkeuze-knoppen (26, 41, 45, 60, 81, 85, 100, 140, 180 en 0 · mis) in twee rijen van vijf, allemaal zichtbaar zonder scrollen, in een duidelijk andere vorm dan de vierkante cijfertoetsen. Een tik op een snelkeuze-score MUST de beurt direct invoeren. OK MUST de enige gevulde (opvallende) knop van het toetsenblok zijn.
+
+#### Scenario: Snelkeuze
+- **WHEN** de speler op de snelkeuze 100 tikt
+- **THEN** wordt 100 ingevoerd zonder op OK te hoeven drukken
+
+#### Scenario: Onderscheid
+- **WHEN** de gebruiker het scherm bekijkt
+- **THEN** zijn snelkeuze en toetsenblok in één oogopslag als twee aparte groepen te herkennen

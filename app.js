@@ -2,7 +2,7 @@
 {
 const L = window.DartLogic;
 const KEY = 'dartapp-v1';
-const VERSION = '2.0.0';
+const VERSION = '2.1.0';
 const MODES = { x01: 'x01', count: '20 t/m 15 + bull', atc: '1 t/m 20' };
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -40,7 +40,7 @@ function addProfile(name) {
 // Lopende potjes van v1 (20-15 en 1-20 per pijl) passen niet op de nieuwe invoer: weggooien.
 if (D.current && (D.current.s.winner !== null || (D.current.s.mode !== 'x01' && D.current.s.v !== 2))) D.current = null;
 let view = D.current ? 'game' : 'home';
-let entry = '', msg = { t: '', c: '' }, statsPid = null, statsMode = 'x01', statsStart = null;
+let entry = '', msg = { t: '', c: '' }, statsPid = null, statsMode = 'x01', statsStart = null, statsView = 'overview';
 
 // ---------- feedback ----------
 let actx = null;
@@ -144,7 +144,7 @@ function showEnd(sum) {
   const recs = sum.players.flatMap(p => L.newRecords(D.history, sum, p.id).map(r => (sum.players.length > 1 ? p.name + ': ' : '') + r));
   let title;
   if (s.winner === -1) title = 'Gelijkspel';
-  else if (sum.players.length === 1) title = s.mode === 'x01' ? 'Uitgegooid' : s.mode === 'count' ? sum.players[0].total + ' punten' : sum.players[0].turns + ' beurten';
+  else if (sum.players.length === 1) title = s.mode === 'x01' ? 'Uitgegooid' : s.mode === 'count' ? sum.players[0].total + ' punten' : sum.players[0].darts + ' pijlen';
   else title = esc(s.names[s.winner]) + ' wint';
   $('#ov').dataset.lock = '1';
   openOv(`<div class="sub">${esc(MODES[s.mode])}${s.mode === 'x01' ? ' · ' + s.cfg.start : ''}</div><div class="big">${title}</div>
@@ -160,7 +160,7 @@ function resultTable(sum) {
   let rows;
   if (sum.mode === 'x01') rows = [['3-dart gem.', p => f1(p.avg)], ['First 9', p => f1(p.f9)], ['Legs', p => p.legsWon], ['Minste darts', p => p.bestLeg || '–'], ['Hoogste beurt', p => p.hi || '–'], ['100+ · 140+ · 180', p => p.t100 + ' · ' + p.t140 + ' · ' + p.t180], ['Hoogste finish', p => p.bestCo || '–']];
   else if (sum.mode === 'count') rows = [['Totaal', p => p.total]].concat(L.COUNT_TARGETS.map(t => [t === 25 ? 'Bull' : String(t), p => (p.per && p.per[t] ? p.per[t].pts : '–')]));
-  else rows = [['Beurten', p => p.turns]];
+  else rows = [['Pijlen', p => (p.finished === false ? '–' : (p.darts || p.turns * 3))], ['Beurten', p => p.turns], ['Eindstand', p => (p.finished === false ? 'op ' + (p.target || '?') : 'klaar')]].filter(([l]) => l !== 'Eindstand' || ps.length > 1);
   return `<table><thead><tr><th></th>${ps.map(p => `<th>${esc(p.name)}</th>`).join('')}</tr></thead><tbody>${rows.map(([l, f]) => `<tr><td>${l}</td>${ps.map(p => `<td>${f(p)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
 }
 
@@ -219,7 +219,7 @@ const TITLES = { home: 'Dart', stats: 'Stats', profiles: 'Spelers', settings: 'I
 function renderShell(a) {
   const body = view === 'stats' ? statsHtml() : view === 'profiles' ? profilesHtml() : view === 'settings' ? settingsHtml() : homeHtml();
   a.innerHTML = `<div class="head"><h1>${TITLES[view]}</h1></div><div class="scroll">${body}</div>${view === 'home' ? '<button class="cta" id="go">Start</button>' : ''}${tabs()}`;
-  a.querySelectorAll('[data-nav]').forEach(b => b.onclick = () => { view = b.dataset.nav; msg = { t: '', c: '' }; render(); a.querySelector('.scroll').scrollTop = 0; });
+  a.querySelectorAll('[data-nav]').forEach(b => b.onclick = () => { view = b.dataset.nav; if (view === 'stats') statsView = 'overview'; msg = { t: '', c: '' }; render(); a.querySelector('.scroll').scrollTop = 0; });
   if (view === 'stats') bindStats(a); else if (view === 'profiles') bindProfiles(a); else if (view === 'settings') bindSettings(a); else bindHome(a);
 }
 const pills = (id, vals, cur, lab) => `<div class="pills" data-seg="${id}">${vals.map(v => `<button type="button" data-v="${v}" aria-pressed="${String(v) === String(cur)}">${lab ? lab(v) : v}</button>`).join('')}</div>`;
@@ -290,8 +290,11 @@ function renderGame(a) {
   a.querySelectorAll('[data-q]').forEach(b => b.onclick = () => x01Submit(b.dataset.q));
   a.querySelectorAll('[data-c]').forEach(b => b.onclick = () => act(st => L.cuApply(st, +b.dataset.c)));
   a.querySelectorAll('[data-a]').forEach(b => b.onclick = () => {
-    const to = b.dataset.a === 'klaar' ? 'klaar' : +b.dataset.a;
-    act(st => { const ev = L.atcApply(st, to); if (ev === 'finished') feedback('good'); return ev; });
+    if (b.dataset.a !== 'klaar') { const to = +b.dataset.a; act(st => L.atcApply(st, to)); return; }
+    delete $('#ov').dataset.lock;
+    openOv(`<h2>Klaar! Met welke pijl?</h2><div class="row">${[1, 2, 3].map(d => `<button class="sbtn pri" data-d="${d}" style="font-size:30px;min-height:64px">${d}e</button>`).join('')}</div><div class="row"><button class="sbtn" id="cx">Annuleer</button></div>`);
+    $('#dlg').querySelectorAll('[data-d]').forEach(x => x.onclick = () => { closeOv(); const d = +x.dataset.d; act(st => L.atcApply(st, 'klaar', d)); });
+    $('#cx').onclick = closeOv;
   });
 }
 const undoBtn = () => `<button class="undo" id="un" ${D.current.undo.length ? '' : 'disabled'}>↶ Ongedaan maken</button>`;
@@ -337,19 +340,35 @@ function atcHtml(s) {
   return `<div class="rows">${rows}</div>
   <div class="input">
    <div class="target"><span class="lab">${s.names.length > 1 ? esc(s.names[s.p]) + ' · ' : ''}stond op ${t} · waar sta je nu?</span></div>
-   <div class="grid">${opts.map(v => `<button class="g ${v === t ? 'zero' : ''}" data-a="${v}">${v}${v === t ? '<small>niets</small>' : ''}</button>`).join('')}<button class="g fin" data-a="klaar">Klaar<small>20 geraakt of eroverheen</small></button></div>
+   <div class="grid">${opts.map(v => `<button class="g ${v === t ? 'zero' : ''}" data-a="${v}">${v}${v === t ? '<small>niets</small>' : ''}</button>`).join('')}<button class="g fin" data-a="klaar">Klaar<small>20 geraakt of eroverheen${s.names.length > 1 ? ' · potje eindigt' : ''}</small></button></div>
    ${undoBtn()}
   </div>`;
 }
 
 // ----- stats -----
-function statsHtml() {
+function statPlayers() {
   const ids = [...new Set(D.history.flatMap(h => h.players.map(p => p.id)))];
   const act = activeProfiles().map(p => p.id);
-  const opts = act.concat(ids.filter(id => !act.includes(id)));
-  if (!D.history.length) return `<div class="txt">Nog geen potjes. Speel er een, dan verschijnen hier je records en voortgang.</div>`;
-  if (!statsPid || !opts.includes(statsPid)) statsPid = (D.last.pids[0] && opts.includes(D.last.pids[0])) ? D.last.pids[0] : opts[0];
-  const nameOf = id => (profile(id) || {}).name || (D.history.flatMap(h => h.players).find(p => p.id === id) || {}).name || '?';
+  return act.filter(id => ids.includes(id)).concat(ids.filter(id => !act.includes(id)));
+}
+const nameOf = id => (profile(id) || {}).name || (D.history.flatMap(h => h.players).find(p => p.id === id) || {}).name || '?';
+function overviewHtml() {
+  const ids = statPlayers();
+  if (!ids.length) return `<div class="txt">Nog geen potjes. Speel er een, dan verschijnen hier je records.</div>`;
+  return ids.map(id => {
+    const R = L.records(D.history, id);
+    const x = [121, 201, 301, 501].filter(k => R.x01[k]);
+    const cell = (v, l) => `<div class="rec"><div class="num">${v}</div><small>${l}</small></div>`;
+    return `<button class="hrow" data-pl="${esc(id)}" style="margin-top:10px;background:var(--bar2)"><span>${esc(nameOf(id))}</span><span>${R.games} potjes ›</span></button>
+      <div class="recs">${x.map(k => cell(R.x01[k].bestLeg || '–', 'x01 ' + k + ' · minste darts') + cell(f1(R.x01[k].bestAvg), 'x01 ' + k + ' · beste gem.')).join('')}
+      ${cell(R.x01BestCo || '–', 'hoogste finish')}${cell(R.x01T180, "180's")}
+      ${cell(R.count || '–', '20 t/m 15 · hoogste')}${cell(R.atcDarts || '–', '1 t/m 20 · minste pijlen')}</div>`;
+  }).join('') + '<div class="txt" style="background:none">Tik op een speler voor grafieken en geschiedenis.</div>';
+}
+function statsHtml() {
+  const opts = statPlayers();
+  if (statsView === 'overview' || !opts.length) return overviewHtml();
+  if (!statsPid || !opts.includes(statsPid)) statsPid = opts[0];
   const mine = D.history.filter(h => h.players.some(p => p.id === statsPid));
   const R = L.records(D.history, statsPid), me = h => h.players.find(p => p.id === statsPid);
   const starts = [121, 201, 301, 501].filter(k => R.x01[k]);
@@ -381,18 +400,19 @@ function statsHtml() {
     else {
       const stuck = {}; g.forEach(h => Object.entries(me(h).stuck || {}).forEach(([n, c]) => { stuck[n] = (stuck[n] || 0) + c; }));
       const top = Object.entries(stuck).sort((x, y) => y[1] - x[1]).slice(0, 6), mx = Math.max(1, ...top.map(x => x[1]));
-      body = `<div class="recs"><div class="rec"><div class="num">${R.atcTurns}</div><small>minste beurten</small></div><div class="rec"><div class="num">${f1(g.reduce((a, h) => a + me(h).turns, 0) / g.length)}</div><small>gemiddeld</small></div></div>
-        <div class="sec">Beurten per potje (lager is beter)</div>${chartBox(g.slice(-20).map(h => me(h).turns))}
+      const fin = g.filter(h => me(h).finished !== false), dd = h => me(h).darts || me(h).turns * 3;
+      body = `<div class="recs"><div class="rec"><div class="num">${R.atcDarts || '–'}</div><small>minste pijlen</small></div><div class="rec"><div class="num">${fin.length ? f1(fin.reduce((a, h) => a + dd(h), 0) / fin.length) : '–'}</div><small>gemiddeld (pijlen)</small></div></div>
+        <div class="sec">Pijlen per potje (lager is beter)</div>${chartBox(fin.slice(-20).map(dd))}
         ${top.length ? `<div class="sec">Hier bleef je het vaakst hangen</div><div class="bars">${top.map(([n, c]) => `<div class="b"><span>${n}</span><span class="t"><i style="width:${(c / mx * 100).toFixed(1)}%"></i></span><span>${c}×</span></div>`).join('')}</div>` : ''}`;
     }
   }
   const hist = mine.slice().reverse().slice(0, 40).map(h => {
     const p = me(h), d = new Date(h.date);
-    const res = h.mode === 'x01' ? `gem. ${f1(p.avg)}${p.bestLeg ? ' · ' + p.bestLeg + ' darts' : ''}` : h.mode === 'count' ? p.total + ' pt' : p.turns + ' beurten';
+    const res = h.mode === 'x01' ? `gem. ${f1(p.avg)}${p.bestLeg ? ' · ' + p.bestLeg + ' darts' : ''}` : h.mode === 'count' ? p.total + ' pt' : (p.finished === false ? p.turns + ' beurten' : (p.darts || p.turns * 3) + ' pijlen');
     const who = h.players.length > 1 ? (h.winner === -1 ? ' · gelijk' : (h.players[h.winner] && h.players[h.winner].id === statsPid ? ' · gewonnen' : ' · verloren')) : '';
     return `<button class="hrow" data-h="${esc(h.id)}"><span>${esc(MODES[h.mode])}${h.mode === 'x01' ? ' ' + h.cfg.start : ''}</span><span>${d.toLocaleDateString('nl-NL', { day: 'numeric', month: 'short' })} · ${res}${who}</span></button>`;
   }).join('');
-  return `${opts.length > 1 ? `<select id="spid" aria-label="Speler">${opts.map(id => `<option value="${esc(id)}" ${id === statsPid ? 'selected' : ''}>${esc(nameOf(id))}</option>`).join('')}</select>` : ''}
+  return `<button class="hrow" id="sback" style="background:var(--bar2)"><span>‹ Alle spelers</span><span></span></button>${opts.length > 1 ? `<select id="spid" aria-label="Speler" style="margin-top:2px">${opts.map(id => `<option value="${esc(id)}" ${id === statsPid ? 'selected' : ''}>${esc(nameOf(id))}</option>`).join('')}</select>` : `<div class="hrow"><span>${esc(nameOf(statsPid))}</span><span></span></div>`}
     <div style="margin-top:2px">${pills('smode', ['x01', 'count', 'atc'], statsMode, v => ({ x01: 'x01', count: '20–15', atc: '1–20' })[v])}</div>
     ${body}
     <div class="sec">Geschiedenis (${mine.length})</div>${hist || '<div class="txt">Nog geen potjes.</div>'}`;
@@ -417,6 +437,8 @@ function drawCharts() {
 }
 const chartRO = new ResizeObserver(() => drawCharts());
 function bindStats(a) {
+  a.querySelectorAll('[data-pl]').forEach(b => b.onclick = () => { statsPid = b.dataset.pl; statsView = 'detail'; render(); a.querySelector('.scroll').scrollTop = 0; });
+  const bk = $('#sback'); if (bk) bk.onclick = () => { statsView = 'overview'; render(); };
   const sp = $('#spid'); if (sp) sp.onchange = () => { statsPid = sp.value; render(); };
   a.querySelectorAll('[data-seg]').forEach(g => g.onclick = e => {
     const b = e.target.closest('button'); if (!b) return;
