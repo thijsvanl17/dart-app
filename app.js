@@ -2,7 +2,7 @@
 {
 const L = window.DartLogic;
 const KEY = 'dartapp-v1';
-const VERSION = '2.1.0';
+const VERSION = '2.2.0';
 const MODES = { x01: 'x01', count: '20 t/m 15 + bull', atc: '1 t/m 20' };
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -304,7 +304,7 @@ function x01Html(s) {
     const on = i === p, r = L.x01Rem(s, i), st = L.x01Stats(s, i), co = on ? L.checkout(r, s.cfg.dbl) : null;
     const lt = s.leg.turns.slice().reverse().find(t => t.p === i), pl = s.players[i];
     const dots = s.cfg.legs > 1 && s.cfg.legs <= 7 ? `<span class="dots">${Array.from({ length: s.cfg.legs }, (_, k) => `<i class="${k < pl.legs ? 'w' : ''}"></i>`).join('')}</span>` : `<span>legs <b>${pl.legs}</b></span>`;
-    return `<div class="pr ${on ? 'on' : ''}"><span class="stripe"></span><div class="who"><div class="nm">${esc(nm)}</div><div class="meta">${dots}${s.cfg.sets > 1 ? `<span>sets <b>${pl.sets}</b></span>` : ''}<span>gem. <b>${f1(st.avg)}</b></span><span>laatste <b>${lt ? (lt.bust ? 'bust' : lt.s) : '–'}</b></span></div></div><div class="score">${r}</div></div>${co ? `<div class="finish"><small>finish</small>${esc(co.arr.join(' · '))}</div>` : ''}`;
+    return `<div class="pr ${on ? 'on' : ''}"><span class="stripe"></span><div class="who"><div class="nm">${esc(nm)}</div><div class="meta">${dots}${s.cfg.sets > 1 ? `<span>sets <b>${pl.sets}</b></span>` : ''}<span>gem. <b>${f1(st.avg)}</b></span><span>laatste <b>${lt ? (lt.bust ? 'bust' : lt.s) : '–'}</b></span></div></div><div class="score">${r}</div></div>${co ? `<button class="finish" data-q="${r}" aria-label="Uitgegooid: ${r}"><small>finish</small>${esc(co.arr.join(' · '))}<span class="uit">Uit ✓</span></button>` : ''}`;
   }).join('');
   return `<div class="rows">${rows}</div>
   <div class="input">

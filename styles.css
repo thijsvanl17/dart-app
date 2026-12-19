@@ -34,7 +34,9 @@ button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-vis
 .pr .meta b{color:var(--ink);font-weight:600}
 .pr .score{font:800 clamp(64px,22vw,96px)/.9 var(--cond);padding:6px 16px 6px 0;font-variant-numeric:tabular-nums}
 .pr:not(.on) .score{color:#cfcfca}
-.finish{display:flex;align-items:center;gap:10px;background:var(--green);color:var(--onGreen);padding:7px 16px;font:700 20px var(--cond);letter-spacing:.03em;text-transform:uppercase}
+.finish{width:100%;border:0;text-align:left;cursor:pointer;min-height:44px;display:flex;align-items:center;gap:10px;background:var(--green);color:var(--onGreen);padding:7px 16px;font:700 20px var(--cond);letter-spacing:.03em;text-transform:uppercase}
+.finish .uit{margin-left:auto;background:var(--onGreen);color:var(--green);padding:4px 12px;font:800 18px var(--cond);letter-spacing:.04em}
+.finish:active{filter:brightness(.85)}
 .finish small{font:600 12px var(--text);opacity:.75;letter-spacing:0}
 .dots{display:inline-flex;gap:4px}.dots i{width:10px;height:10px;border:1.5px solid var(--mute);border-radius:50%}.dots i.w{background:var(--ink);border-color:var(--ink)}
 /* invoer */
