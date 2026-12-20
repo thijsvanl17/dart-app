@@ -10,7 +10,7 @@
 - [x] 2.4 Meta-CSP; SW-registratie naar app.js
 - [x] 2.5 sw.js: `cache: 'reload'` bij installeren
 
-## 3. Optioneel (alleen als Thijs kiest)
+## 3. Optioneel (alleen als Thijs kiest; niet in v2.3.0, eventueel aparte change)
 - [ ] 3.A Vangnet bij importeren
 - [ ] 3.B Verwijderde speler herstellen
 - [ ] 3.C Updatemelding
@@ -18,4 +18,4 @@
 
 ## 4. Afronden
 - [x] 4.1 VERSION + CACHE naar 2.3.0, alle tests, test op iPhone-formaat
-- [ ] 4.2 Branch + PR; Thijs zegt "live" => merge; change archiveren
+- [x] 4.2 Branch + PR; Thijs zegt "live" => merge; change archiveren
