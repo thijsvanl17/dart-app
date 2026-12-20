@@ -2,7 +2,7 @@
 {
 const L = window.DartLogic;
 const KEY = 'dartapp-v1';
-const VERSION = '2.2.0';
+const VERSION = '2.3.0';
 const MODES = { x01: 'x01', count: '20 t/m 15 + bull', atc: '1 t/m 20' };
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -15,14 +15,48 @@ const DEF = () => ({
   settings: { flash: true, sound: false },
   last: { mode: 'x01', n: 1, pids: [], starter: 0, x01: { start: 501, dbl: true, legs: 1, sets: 1 } }
 });
-let D = DEF();
-try {
-  const raw = JSON.parse(localStorage.getItem(KEY) || 'null');
-  if (raw && raw.v === 1) D = Object.assign(DEF(), raw, { settings: Object.assign(DEF().settings, raw.settings), last: Object.assign(DEF().last, raw.last) });
-} catch (e) { /* lege start */ }
+let D = DEF(), startMsg = '';
+// Opgeslagen data wordt bij elke start gecontroleerd (zelfde controle als importeren).
+// Is er iets mis, dan blijft de ruwe tekst apart bewaard en start de app gewoon.
+(function load() {
+  let txt = null;
+  try { txt = localStorage.getItem(KEY); } catch (e) { return; }
+  if (!txt) return;
+  const keepDefect = () => { try { localStorage.setItem(KEY + '-defect', txt); } catch (e) {} };
+  let raw;
+  try { raw = JSON.parse(txt); } catch (e) { raw = null; }
+  if (!raw || raw.v !== 1) { keepDefect(); startMsg = 'Opgeslagen gegevens waren onleesbaar en zijn apart bewaard.'; return; }
+  const c = L.sanitize(raw);
+  if (c.skipped) { keepDefect(); startMsg = c.skipped + ' onleesbare onderdelen overgeslagen (apart bewaard).'; }
+  D.profiles = c.profiles; D.history = c.history; D.settings = c.settings;
+  D.hintOff = raw.hintOff === true;
+  const l = raw.last || {}, x = l.x01 || {}, d = DEF().last;
+  D.last = {
+    mode: ['x01', 'count', 'atc'].includes(l.mode) ? l.mode : d.mode,
+    n: l.n === 2 ? 2 : 1,
+    pids: Array.isArray(l.pids) ? l.pids.slice(0, 2).map(id => (D.profiles.some(p => p.id === id && !p.deleted) ? id : '')) : [],
+    starter: l.starter === 1 ? 1 : 0,
+    x01: { start: [121, 201, 301, 501].includes(x.start) ? x.start : 501, dbl: x.dbl !== false, legs: [1, 2, 3, 5, 7].includes(x.legs) ? x.legs : 1, sets: [1, 2, 3].includes(x.sets) ? x.sets : 1 }
+  };
+  D.current = loadCurrent(raw.current);
+})();
+// Lopend potje: beginstand + lijst acties. De stand zelf (s) wordt niet opgeslagen maar opnieuw afgespeeld.
+function loadCurrent(c) {
+  if (!c || typeof c !== 'object') return null;
+  try {
+    let init = c.init, log = Array.isArray(c.log) ? c.log : [];
+    if (!init && c.s) { init = c.s; log = []; } // v2.2: oude stand wordt beginstand, undo-geschiedenis vervalt
+    if (!init || !['x01', 'count', 'atc'].includes(init.mode)) return null;
+    if (init.mode !== 'x01' && init.v !== 2) return null; // v1-potjes passen niet op de invoer per beurt
+    const s = L.replay(init, log);
+    if (s.winner !== null || !Array.isArray(s.names)) return null;
+    s.names = s.names.map(n => String(n).slice(0, 24));
+    return { init, log, s, endedId: null };
+  } catch (e) { return null; }
+}
 function save() {
-  try { localStorage.setItem(KEY, JSON.stringify(D)); }
-  catch (e) { toast('Opslaan mislukt: geheugen vol?'); }
+  try { localStorage.setItem(KEY, JSON.stringify(D, function (k, v) { return k === 's' && this === D.current ? undefined : v; })); }
+  catch (e) { toast('Opslaan mislukt: geheugen vol?', 'bad'); }
 }
 try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) {}
 
@@ -37,10 +71,8 @@ function addProfile(name) {
 }
 
 // ---------- staat van het scherm ----------
-// Lopende potjes van v1 (20-15 en 1-20 per pijl) passen niet op de nieuwe invoer: weggooien.
-if (D.current && (D.current.s.winner !== null || (D.current.s.mode !== 'x01' && D.current.s.v !== 2))) D.current = null;
 let view = D.current ? 'game' : 'home';
-let entry = '', msg = { t: '', c: '' }, statsPid = null, statsMode = 'x01', statsStart = null, statsView = 'overview';
+let entry = '', msg = { t: startMsg, c: startMsg ? 'bad' : '' }, statsPid = null, statsMode = 'x01', statsStart = null, statsView = 'overview';
 
 // ---------- feedback ----------
 let actx = null;
@@ -110,24 +142,24 @@ function startGame() {
   const st = l.n === 2 ? l.starter : 0;
   const xcfg = Object.assign({}, l.x01, l.n === 1 ? { sets: 1 } : {});
   const s = l.mode === 'x01' ? L.x01New(xcfg, players, st) : l.mode === 'count' ? L.cuNew({}, players, st) : L.atcNew({}, players, st);
-  D.current = { s, undo: [], endedId: null };
+  D.current = { init: JSON.parse(JSON.stringify(s)), log: [], s, endedId: null };
   entry = ''; msg = { t: '', c: '' }; view = 'game';
   save(); render();
 }
-// Voert een spelactie uit met undo-snapshot. fn(s) geeft een event terug.
-function act(fn) {
+// Voert een spelactie uit en zet hem in het log. after(ev, s) mag feedback geven.
+function act(action, after) {
   const c = D.current; if (!c || c.s.winner !== null) return;
-  const snap = JSON.stringify(c.s);
   let ev;
-  try { ev = fn(c.s); } catch (e) { toast(e.message, 'bad'); render(); return; }
-  c.undo.push(snap); if (c.undo.length > 300) c.undo.shift();
+  try { ev = L.applyAction(c.s, action); } catch (e) { c.s = L.replay(c.init, c.log); toast(e.message, 'bad'); render(); return; }
+  c.log.push(action);
+  if (after) after(ev, c.s);
   if (ev === 'match') { finishMatch(); return; }
   save(); render();
 }
 function undo() {
-  const c = D.current; if (!c || !c.undo.length) return;
+  const c = D.current; if (!c || !c.log.length) return;
   if (c.endedId) { D.history = D.history.filter(h => h.id !== c.endedId); c.endedId = null; }
-  c.s = JSON.parse(c.undo.pop());
+  c.log.pop(); c.s = L.replay(c.init, c.log);
   entry = ''; toast('Teruggedraaid', 'ok'); closeOv(); delete $('#ov').dataset.lock;
   save(); render();
 }
@@ -161,7 +193,7 @@ function resultTable(sum) {
   if (sum.mode === 'x01') rows = [['3-dart gem.', p => f1(p.avg)], ['First 9', p => f1(p.f9)], ['Legs', p => p.legsWon], ['Minste darts', p => p.bestLeg || '–'], ['Hoogste beurt', p => p.hi || '–'], ['100+ · 140+ · 180', p => p.t100 + ' · ' + p.t140 + ' · ' + p.t180], ['Hoogste finish', p => p.bestCo || '–']];
   else if (sum.mode === 'count') rows = [['Totaal', p => p.total]].concat(L.COUNT_TARGETS.map(t => [t === 25 ? 'Bull' : String(t), p => (p.per && p.per[t] ? p.per[t].pts : '–')]));
   else rows = [['Pijlen', p => (p.finished === false ? '–' : (p.darts || p.turns * 3))], ['Beurten', p => p.turns], ['Eindstand', p => (p.finished === false ? 'op ' + (p.target || '?') : 'klaar')]].filter(([l]) => l !== 'Eindstand' || ps.length > 1);
-  return `<table><thead><tr><th></th>${ps.map(p => `<th>${esc(p.name)}</th>`).join('')}</tr></thead><tbody>${rows.map(([l, f]) => `<tr><td>${l}</td>${ps.map(p => `<td>${f(p)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+  return `<table><thead><tr><th></th>${ps.map(p => `<th>${esc(p.name)}</th>`).join('')}</tr></thead><tbody>${rows.map(([l, f]) => `<tr><td>${l}</td>${ps.map(p => `<td>${esc(f(p))}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
 }
 
 // ---------- x01 invoer ----------
@@ -176,18 +208,16 @@ function x01Submit(raw) {
     $('#dlg').querySelectorAll('[data-d]').forEach(b => b.onclick = () => {
       closeOv(); entry = '';
       const name = s.names[L.x01Cur(s)];
-      act(st => { const ev = L.x01Apply(st, val, +b.dataset.d); if (ev === 'leg' || ev === 'set') { feedback('good'); toast(name + ' wint de ' + ev + '. ' + st.names[st.leg.starter] + ' begint.', 'ok'); } return ev; });
+      act({ t: 'x', v: val, d: +b.dataset.d }, (ev, st) => { if (ev === 'leg' || ev === 'set') { feedback('good'); toast(name + ' wint de ' + ev + '. ' + st.names[st.leg.starter] + ' begint.', 'ok'); } });
     });
     $('#cx').onclick = closeOv;
     return;
   }
   entry = '';
-  act(st => {
-    const ev = L.x01Apply(st, val);
+  act({ t: 'x', v: val }, ev => {
     if (ev === 'bust') { feedback('bad'); toast(chk.msg, 'bad'); }
     else if (val === 180) { feedback('good'); toast('180!', 'ok'); }
     else toast('', '');
-    return ev;
   });
 }
 function x01Key(k) {
@@ -234,7 +264,7 @@ function homeHtml() {
     <button class="sbtn" id="hintx" style="margin-top:10px">Begrepen</button></div>` : '';
   const running = D.current ? `<div class="banner"><span class="sp"><b>Potje bezig</b><br><span class="msg" style="text-align:left">${esc(MODES[D.current.s.mode])}</span></span><button class="sbtn pri" id="resume">Verder</button></div>` : '';
   const opt = (id, b, sub) => `<button class="opt" data-mode="${id}" aria-pressed="${l.mode === id}"><span class="stripe"></span><span class="l"><b>${b}</b><span>${sub}</span></span><span class="r"></span></button>`;
-  const slot = i => `<select data-slot="${i}" aria-label="Speler ${i + 1}"><option value="">Kies speler ${i + 1}</option>${profs.map(p => `<option value="${p.id}" ${p.id === l.pids[i] ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}<option value="__new">+ Nieuwe speler</option></select>`;
+  const slot = i => `<select data-slot="${i}" aria-label="Speler ${i + 1}"><option value="">Kies speler ${i + 1}</option>${profs.map(p => `<option value="${esc(p.id)}" ${p.id === l.pids[i] ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}<option value="__new">+ Nieuwe speler</option></select>`;
   const names = [0, 1].map(i => (profile(l.pids[i]) || { name: 'Speler ' + (i + 1) }).name);
   return `${hint}${running}
   <div class="sec">Spel</div>
@@ -288,16 +318,16 @@ function renderGame(a) {
   $('#un').onclick = undo;
   a.querySelectorAll('[data-k]').forEach(b => b.onclick = () => x01Key(b.dataset.k));
   a.querySelectorAll('[data-q]').forEach(b => b.onclick = () => x01Submit(b.dataset.q));
-  a.querySelectorAll('[data-c]').forEach(b => b.onclick = () => act(st => L.cuApply(st, +b.dataset.c)));
+  a.querySelectorAll('[data-c]').forEach(b => b.onclick = () => act({ t: 'c', v: +b.dataset.c }));
   a.querySelectorAll('[data-a]').forEach(b => b.onclick = () => {
-    if (b.dataset.a !== 'klaar') { const to = +b.dataset.a; act(st => L.atcApply(st, to)); return; }
+    if (b.dataset.a !== 'klaar') { act({ t: 'a', to: +b.dataset.a }); return; }
     delete $('#ov').dataset.lock;
     openOv(`<h2>Klaar! Met welke pijl?</h2><div class="row">${[1, 2, 3].map(d => `<button class="sbtn pri" data-d="${d}" style="font-size:30px;min-height:64px">${d}e</button>`).join('')}</div><div class="row"><button class="sbtn" id="cx">Annuleer</button></div>`);
-    $('#dlg').querySelectorAll('[data-d]').forEach(x => x.onclick = () => { closeOv(); const d = +x.dataset.d; act(st => L.atcApply(st, 'klaar', d)); });
+    $('#dlg').querySelectorAll('[data-d]').forEach(x => x.onclick = () => { closeOv(); const d = +x.dataset.d; act({ t: 'a', to: 'klaar', d }); });
     $('#cx').onclick = closeOv;
   });
 }
-const undoBtn = () => `<button class="undo" id="un" ${D.current.undo.length ? '' : 'disabled'}>↶ Ongedaan maken</button>`;
+const undoBtn = () => `<button class="undo" id="un" ${D.current.log.length ? '' : 'disabled'}>↶ Ongedaan maken</button>`;
 function x01Html(s) {
   const p = L.x01Cur(s);
   const rows = s.names.map((nm, i) => {
@@ -358,7 +388,7 @@ function overviewHtml() {
   return ids.map(id => {
     const R = L.records(D.history, id);
     const x = [121, 201, 301, 501].filter(k => R.x01[k]);
-    const cell = (v, l) => `<div class="rec"><div class="num">${v}</div><small>${l}</small></div>`;
+    const cell = (v, l) => `<div class="rec"><div class="num">${esc(v)}</div><small>${l}</small></div>`;
     return `<button class="hrow" data-pl="${esc(id)}" style="margin-top:10px;background:var(--bar2)"><span>${esc(nameOf(id))}</span><span>${R.games} potjes ›</span></button>
       <div class="recs">${x.map(k => cell(R.x01[k].bestLeg || '–', 'x01 ' + k + ' · minste darts') + cell(f1(R.x01[k].bestAvg), 'x01 ' + k + ' · beste gem.')).join('')}
       ${cell(R.x01BestCo || '–', 'hoogste finish')}${cell(R.x01T180, "180's")}
@@ -410,7 +440,7 @@ function statsHtml() {
     const p = me(h), d = new Date(h.date);
     const res = h.mode === 'x01' ? `gem. ${f1(p.avg)}${p.bestLeg ? ' · ' + p.bestLeg + ' darts' : ''}` : h.mode === 'count' ? p.total + ' pt' : (p.finished === false ? p.turns + ' beurten' : (p.darts || p.turns * 3) + ' pijlen');
     const who = h.players.length > 1 ? (h.winner === -1 ? ' · gelijk' : (h.players[h.winner] && h.players[h.winner].id === statsPid ? ' · gewonnen' : ' · verloren')) : '';
-    return `<button class="hrow" data-h="${esc(h.id)}"><span>${esc(MODES[h.mode])}${h.mode === 'x01' ? ' ' + h.cfg.start : ''}</span><span>${d.toLocaleDateString('nl-NL', { day: 'numeric', month: 'short' })} · ${res}${who}</span></button>`;
+    return `<button class="hrow" data-h="${esc(h.id)}"><span>${esc(MODES[h.mode])}${h.mode === 'x01' ? ' ' + esc(h.cfg.start) : ''}</span><span>${d.toLocaleDateString('nl-NL', { day: 'numeric', month: 'short' })} · ${res}${who}</span></button>`;
   }).join('');
   return `<button class="hrow" id="sback" style="background:var(--bar2)"><span>‹ Alle spelers</span><span></span></button>${opts.length > 1 ? `<select id="spid" aria-label="Speler" style="margin-top:2px">${opts.map(id => `<option value="${esc(id)}" ${id === statsPid ? 'selected' : ''}>${esc(nameOf(id))}</option>`).join('')}</select>` : `<div class="hrow"><span>${esc(nameOf(statsPid))}</span><span></span></div>`}
     <div style="margin-top:2px">${pills('smode', ['x01', 'count', 'atc'], statsMode, v => ({ x01: 'x01', count: '20–15', atc: '1–20' })[v])}</div>
@@ -448,7 +478,7 @@ function bindStats(a) {
   a.querySelectorAll('[data-h]').forEach(b => b.onclick = () => {
     const h = D.history.find(x => x.id === b.dataset.h); if (!h) return;
     delete $('#ov').dataset.lock;
-    openOv(`<div class="sub">${new Date(h.date).toLocaleDateString('nl-NL', { weekday: 'long', day: 'numeric', month: 'long' })}</div><h2>${esc(MODES[h.mode])}${h.mode === 'x01' ? ' ' + h.cfg.start : ''}</h2>${resultTable(h)}<div class="row"><button class="sbtn" id="cl">Sluiten</button></div>`);
+    openOv(`<div class="sub">${new Date(h.date).toLocaleDateString('nl-NL', { weekday: 'long', day: 'numeric', month: 'long' })}</div><h2>${esc(MODES[h.mode])}${h.mode === 'x01' ? ' ' + esc(h.cfg.start) : ''}</h2>${resultTable(h)}<div class="row"><button class="sbtn" id="cl">Sluiten</button></div>`);
     $('#cl').onclick = closeOv;
   });
   chartRO.disconnect(); a.querySelectorAll('.chart').forEach(c => chartRO.observe(c));
@@ -460,7 +490,7 @@ function profilesHtml() {
   const ps = activeProfiles();
   return `${ps.map(p => {
     const n = D.history.filter(h => h.players.some(x => x.id === p.id)).length;
-    return `<div class="banner"><span class="sp"><b>${esc(p.name)}</b><br><span class="msg" style="text-align:left">${n} potjes</span></span><button class="sbtn" data-ren="${p.id}">Naam</button><button class="sbtn" data-del="${p.id}" aria-label="Verwijder ${esc(p.name)}">✕</button></div>`;
+    return `<div class="banner"><span class="sp"><b>${esc(p.name)}</b><br><span class="msg" style="text-align:left">${n} potjes</span></span><button class="sbtn" data-ren="${esc(p.id)}">Naam</button><button class="sbtn" data-del="${esc(p.id)}" aria-label="Verwijder ${esc(p.name)}">✕</button></div>`;
   }).join('') || '<div class="txt">Nog geen spelers.</div>'}
   <div style="padding:12px 12px 0"><button class="sbtn pri" id="addp" style="width:100%;min-height:52px">+ Nieuwe speler</button></div>
   <div class="txt" style="background:none">Stats horen bij de speler, dus een andere naam geven is veilig. Verwijderen bewaart de oude potjes.</div>`;
@@ -518,12 +548,17 @@ function bindSettings() {
     let data;
     try { data = JSON.parse($('#impt').value); } catch (e) { toast('Dit is geen geldige back-up', 'bad'); render(); return; }
     if (!data || data.app !== 'dart' || !Array.isArray(data.history) || !Array.isArray(data.profiles)) { toast('Dit is geen Dart-back-up', 'bad'); render(); return; }
-    confirmDlg(`Importeren: ${data.history.length} potjes en ${data.profiles.length} spelers. Je huidige gegevens worden vervangen.`, 'Importeren', () => {
-      D.profiles = data.profiles; D.history = data.history; if (data.settings) D.settings = Object.assign(D.settings, data.settings);
+    const c = L.sanitize(data), skip = c.skipped ? ` ${c.skipped} onleesbare onderdelen worden overgeslagen.` : '';
+    confirmDlg(`Importeren: ${c.history.length} potjes en ${c.profiles.filter(p => !p.deleted).length} spelers.${skip} Je huidige gegevens worden vervangen.`, 'Importeren', () => {
+      D.profiles = c.profiles; D.history = c.history; D.settings = c.settings;
+      D.last.pids = D.last.pids.map(id => (c.profiles.some(p => p.id === id && !p.deleted) ? id : ''));
       D.current = null; save(); toast('Geïmporteerd', 'ok'); render();
     });
   };
 }
 
 render();
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+}
 }
