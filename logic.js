@@ -231,12 +231,98 @@
     return out;
   }
 
+
+  // ---------- invoer als actielog (ongedaan maken = opnieuw afspelen) ----------
+  // Actie: {t:'x', v, d?} x01 | {t:'c', v} 20-15 | {t:'a', to, d?} 1-20
+  function applyAction(s, a) {
+    if (!a || typeof a !== 'object') throw new Error('Ongeldige actie');
+    if (a.t === 'x' && s.mode === 'x01') return x01Apply(s, a.v, a.d);
+    if (a.t === 'c' && s.mode === 'count') return cuApply(s, a.v);
+    if (a.t === 'a' && s.mode === 'atc') return atcApply(s, a.to, a.d);
+    throw new Error('Ongeldige actie');
+  }
+  // Bouwt de stand op uit de beginstand plus alle acties. init wordt niet aangepast.
+  function replay(init, log) {
+    const s = JSON.parse(JSON.stringify(init));
+    for (const a of log) applyAction(s, a);
+    return s;
+  }
+
+  // ---------- controle van opgeslagen en geïmporteerde data ----------
+  // Bouwt alles opnieuw op met alleen bekende velden en types; de rest wordt overgeslagen.
+  const ID = /^[A-Za-z0-9_-]{1,40}$/;
+  const isId = v => typeof v === 'string' && ID.test(v);
+  const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+  const int = (v, lo, hi) => (Number.isInteger(v) && v >= lo && v <= hi ? v : null);
+  const str = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+  function cleanProfile(p) {
+    if (!p || !isId(p.id)) return null;
+    const name = str(p.name, 24);
+    if (!name) return null;
+    const o = { id: p.id, name };
+    if (p.deleted === true) o.deleted = true;
+    return o;
+  }
+  function cleanGame(g) {
+    if (!g || typeof g !== 'object' || !isId(g.id) || !['x01', 'count', 'atc'].includes(g.mode) || !Array.isArray(g.players)) return null;
+    if (g.players.length < 1 || g.players.length > 2) return null;
+    const date = num(g.date);
+    if (!date) return null;
+    let cfg = {};
+    if (g.mode === 'x01') {
+      const c = g.cfg || {}, start = int(c.start, 2, 1001);
+      if (start === null) return null;
+      cfg = { start, dbl: c.dbl !== false, legs: int(c.legs, 1, 99) || 1, sets: int(c.sets, 1, 99) || 1 };
+    }
+    const players = [];
+    for (const p of g.players) {
+      if (!p || !isId(p.id)) return null;
+      const o = { id: p.id, name: str(p.name, 24) || '?' };
+      if (g.mode === 'x01') {
+        ['avg', 'f9', 'hi', 't100', 't140', 't180', 'bestCo', 'bestLeg', 'darts', 'legsWon', 'sets'].forEach(k => { o[k] = num(p[k]); });
+        o.legDarts = Array.isArray(p.legDarts) ? p.legDarts.map(num) : [];
+      } else if (g.mode === 'count') {
+        o.total = num(p.total); o.perTurn = num(p.perTurn); o.per = {};
+        COUNT_TARGETS.forEach(t => { o.per[t] = { pts: num(p.per && p.per[t] && p.per[t].pts) }; });
+      } else {
+        o.turns = num(p.turns); o.darts = num(p.darts); o.target = num(p.target); o.stuck = {};
+        if (typeof p.finished === 'boolean') o.finished = p.finished;
+        if (p.stuck && typeof p.stuck === 'object') Object.keys(p.stuck).forEach(k => { const n = int(+k, 1, 20); if (n !== null) o.stuck[n] = num(p.stuck[k]); });
+      }
+      players.push(o);
+    }
+    const winner = g.winner === null ? null : int(g.winner, -1, players.length - 1);
+    return { id: g.id, date, mode: g.mode, cfg, winner: winner === null ? -1 : winner, players };
+  }
+  // Geeft {profiles, history, settings, skipped}. Gooit nooit.
+  function sanitize(data) {
+    const out = { profiles: [], history: [], settings: { flash: true, sound: false }, skipped: 0 };
+    if (!data || typeof data !== 'object') { out.skipped = 1; return out; }
+    const seen = new Set();
+    (Array.isArray(data.profiles) ? data.profiles : []).forEach(p => {
+      const c = cleanProfile(p);
+      if (c && !seen.has(c.id)) { seen.add(c.id); out.profiles.push(c); } else out.skipped++;
+    });
+    const gseen = new Set();
+    (Array.isArray(data.history) ? data.history : []).forEach(g => {
+      let c = null; try { c = cleanGame(g); } catch (e) { c = null; }
+      if (c && !gseen.has(c.id)) { gseen.add(c.id); out.history.push(c); } else out.skipped++;
+    });
+    const st = data.settings;
+    if (st && typeof st === 'object') {
+      if (typeof st.flash === 'boolean') out.settings.flash = st.flash;
+      if (typeof st.sound === 'boolean') out.settings.sound = st.sound;
+    }
+    return out;
+  }
+
   const api = {
     IMPOSSIBLE, COUNT_TARGETS, checkout,
     x01New, x01Cur, x01Rem, x01Check, x01Apply, x01Stats,
     cuNew, cuApply, cuAllowed, cuPlayer, cuRoundIdx, cuTarget, cuTotal, cuStats,
     atcNew, atcApply, atcOptions, atcStats,
-    summary, records, newRecords
+    summary, records, newRecords,
+    applyAction, replay, sanitize
   };
   root.DartLogic = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

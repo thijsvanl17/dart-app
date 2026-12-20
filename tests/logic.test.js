@@ -120,3 +120,59 @@ test('records en nieuw record', () => {
   assert.deepEqual(L.newRecords(h.concat([g]), g, 'a'), ['Minste darts 501: 15', 'Beste gemiddelde 501: 70.0']);
   assert.equal(L.records(h.concat([g]), 'a').x01[501].bestLeg, 15);
 });
+
+// ---------- v2.3: actielog en replay ----------
+function playAndCheckUndo(init, actions) {
+  const s = JSON.parse(JSON.stringify(init)), log = [], snaps = [];
+  for (const a of actions) { snaps.push(JSON.stringify(s)); L.applyAction(s, a); log.push(a); }
+  assert.deepEqual(L.replay(init, log), s);
+  for (let i = actions.length - 1; i >= 0; i--) { log.pop(); assert.equal(JSON.stringify(L.replay(init, log)), snaps[i]); }
+  return s;
+}
+test('replay: x01 undo na elke actie = vorige stand', () => {
+  const init = L.x01New({ start: 121, legs: 2 }, P2, 0);
+  const s = playAndCheckUndo(init, [{ t: 'x', v: 60 }, { t: 'x', v: 100 }, { t: 'x', v: 61 }, { t: 'x', v: 21, d: 2 }, { t: 'x', v: 0 }, { t: 'x', v: 180 }]);
+  assert.equal(s.players[0].legs, 1);
+  assert.equal(init.leg.turns.length, 0); // beginstand blijft ongemoeid
+});
+test('replay: 20-15 en 1-20', () => {
+  playAndCheckUndo(L.cuNew({}, P1, 0), [3, 0, 9, 2, 5, 1, 3].map(v => ({ t: 'c', v })));
+  const s = playAndCheckUndo(L.atcNew({}, P2, 1), [{ t: 'a', to: 4 }, { t: 'a', to: 1 }, { t: 'a', to: 'klaar', d: 2 }]);
+  assert.equal(s.winner, 1);
+});
+test('replay: ongeldige actie gooit', () => {
+  assert.throws(() => L.applyAction(L.x01New({}, P1, 0), { t: 'c', v: 1 }));
+  assert.throws(() => L.applyAction(L.x01New({}, P1, 0), { t: 'x', v: 179 }));
+});
+test('opslag lange wedstrijd blijft klein', () => {
+  const init = L.x01New({ start: 501, legs: 7, sets: 3 }, P2, 0), s = JSON.parse(JSON.stringify(init)), log = [];
+  while (s.winner === null) {
+    const r = L.x01Rem(s, L.x01Cur(s)), a = L.x01Check(s, r).kind === 'checkout' ? { t: 'x', v: r, d: 3 } : { t: 'x', v: r > 62 ? 60 : 0 };
+    L.applyAction(s, a); log.push(a);
+  }
+  assert.ok(log.length > 800);
+  assert.ok(JSON.stringify({ init, log }).length < 50000);
+});
+
+// ---------- v2.3: sanitize ----------
+const goodGame = () => ({ id: 'g1', date: 1700000000000, mode: 'x01', cfg: { start: 501, dbl: true, legs: 1, sets: 1 }, winner: 0, players: [{ id: 'a', name: 'A', avg: 50, bestLeg: 18, t180: 1, legDarts: [18] }] });
+test('sanitize: geldige data blijft gelijk bruikbaar', () => {
+  const c = L.sanitize({ profiles: [{ id: 'a', name: 'A' }, { id: 'b', name: 'B', deleted: true }], history: [goodGame()], settings: { flash: false, sound: true } });
+  assert.equal(c.skipped, 0); assert.equal(c.profiles.length, 2); assert.equal(c.history[0].players[0].bestLeg, 18);
+  assert.deepEqual(c.settings, { flash: false, sound: true });
+  assert.equal(L.records(c.history, 'a').x01[501].bestLeg, 18);
+});
+test('sanitize: HTML in id of getal wordt geweigerd of genegeerd', () => {
+  const g = goodGame(); g.players[0].bestLeg = '<img src=x onerror=alert(1)>'; g.cfg.start = '501<script>';
+  const g2 = goodGame(); g2.id = 'g2'; g2.players[0].bestLeg = '<b>'; 
+  const c = L.sanitize({ profiles: [{ id: '"><img src=x onerror=alert(1)>', name: 'X' }, { id: 'ok', name: '<b>hi</b>' }], history: [g, g2] });
+  assert.equal(c.profiles.length, 1); assert.equal(c.profiles[0].name, '<b>hi</b>'); // naam blijft tekst, wordt bij tonen ge-escaped
+  assert.equal(c.history.length, 1); assert.equal(c.history[0].players[0].bestLeg, 0);
+  assert.equal(c.skipped, 2);
+});
+test('sanitize: __proto__, onbekende modus en rommel', () => {
+  const c = L.sanitize(JSON.parse('{"profiles":[null,5,{"id":"a","name":"A"}],"history":[{"mode":"golf"},"x",null],"settings":{"__proto__":{"evil":1},"flash":"ja"}}'));
+  assert.equal(c.profiles.length, 1); assert.equal(c.history.length, 0); assert.equal(c.skipped, 5);
+  assert.equal(c.settings.flash, true); assert.equal({}.evil, undefined); assert.equal(c.settings.evil, undefined);
+  assert.equal(L.sanitize(null).profiles.length, 0); assert.equal(L.sanitize('tekst').history.length, 0);
+});

@@ -2,6 +2,7 @@
 <html lang="nl">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Dart</title>
 <meta name="claude:search" content="Dart scorebord-app voor de telefoon. Kies x01, 20 t/m 15 + bull of 1 t/m 20, voer per beurt je score in en zie finish-routes, records en grafieken van je voortgang. Dartbord-kleuren, licht en donker.">
@@ -22,10 +23,5 @@
 <div class="ov" id="ov" hidden><div class="dlg" id="dlg" role="dialog" aria-modal="true"></div></div>
 <script src="logic.js"></script>
 <script src="app.js"></script>
-<script>
-if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
-}
-</script>
 </body>
 </html>
